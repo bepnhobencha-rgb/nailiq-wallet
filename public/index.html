@@ -330,6 +330,20 @@
       filter: brightness(1.1);
     }
 
+    .main-secondary-actions {
+      width: 100%;
+      max-width: 380px;
+      margin: 20px auto 0;
+      padding: 0 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .main-secondary-actions .feedback-open-btn {
+      margin: 0;
+    }
+
     .feedback-screen {
       width: 100%;
       max-width: 430px;
@@ -525,6 +539,54 @@
       max-width: none;
     }
   </style>
+  <!-- PostHog snippet: replace API key (and api_host if you use EU/cloud or self-host) -->
+  <script>
+    !(function (t, e) {
+      var o, n, p, r;
+      e.__SV ||
+        ((window.posthog = e),
+        (e._i = []),
+        (e.init = function (i, s, a) {
+          function g(t, e) {
+            var o = e.split(".");
+            2 == o.length && ((t = t[o[0]]), (e = o[1])), (t[e] = function () {
+              t.push([e].concat(Array.prototype.slice.call(arguments, 0)));
+            });
+          }
+          ((p = t.createElement("script")).type = "text/javascript"),
+            (p.async = !0),
+            (p.src = s.api_host.replace(".i.posthog.com", "-assets.i.posthog.com") + "/static/array.js"),
+            (r = t.getElementsByTagName("script")[0]).parentNode.insertBefore(p, r);
+          var u = e;
+          for (
+            void 0 !== a ? (u = e[a] = []) : (a = "posthog"),
+              u.people = u.people || [],
+              u.toString = function (t) {
+                var e = "posthog";
+                return "posthog" !== a && (e += "." + a), t || (e += " (stub)"), e;
+              },
+              u.people.toString = function () {
+                return u.toString(1) + ".people (stub)";
+              },
+              o =
+                "capture identify alias people.set people.set_once set_config register register_once unregister opt_out_capturing has_opted_out_capturing opt_in_capturing reset isFeatureEnabled onFeatureFlags getFeatureFlag getFeatureFlagPayload reloadFeatureFlags group updateEarlyAccessFeatureEnrollment getEarlyAccessFeatures getActiveMatchingSurveys getSurveys getNextSurveyStep".split(
+                  " "
+                ),
+              n = 0;
+            n < o.length;
+            n++
+          )
+            g(u, o[n]);
+          e._i.push([i, s, a]);
+        }),
+        (e.__SV = 1));
+    })(document, window.posthog || []);
+    posthog.init("phc_BgoUyRWfwtpBE9vuq8XhRy856JQHa7mp96NSkMvKXCF6", {
+      api_host: "https://us.i.posthog.com",
+      autocapture: false,
+      capture_pageview: false
+    });
+  </script>
 </head>
 <body>
   <div class="onboarding screen--hidden" id="onboardingScreen" aria-hidden="true">
@@ -571,7 +633,10 @@
       <div class="history-total" id="historyTotal">Total: $0</div>
       <ul class="history-list" id="historyList" aria-label="Saved amounts"></ul>
     </div>
-    <button type="button" class="feedback-open-btn" id="feedbackOpenBtn">Góp ý / Hỗ trợ</button>
+    <div class="main-secondary-actions" role="group" aria-label="More actions">
+      <button type="button" class="feedback-open-btn" id="shareReferralBtn">Mời bạn dùng NailIQ</button>
+      <button type="button" class="feedback-open-btn" id="feedbackOpenBtn">Góp ý / Hỗ trợ</button>
+    </div>
   </div>
 
   <div id="saveToast" class="save-toast" role="status" aria-live="polite" aria-atomic="true"></div>
@@ -619,12 +684,16 @@
       var STORAGE_KEY = "nailiq_wallet_history";
       var SETTINGS_KEY = "nailiq_settings";
       var VERSION_SEEN_KEY = "nailiq_version_seen";
+      var USER_ID_KEY = "nailiq_user_id";
+      var REF_CODE_KEY = "nailiq_ref_code";
+      var REFERRER_CODE_KEY = "nailiq_referrer_code";
       var commissionRate = 0.6;
       var dailySalary = 170;
       var onboardingEl = document.getElementById("onboardingScreen");
       var mainAppEl = document.getElementById("mainApp");
       var feedbackScreenEl = document.getElementById("feedbackScreen");
       var feedbackOpenBtn = document.getElementById("feedbackOpenBtn");
+      var shareReferralBtn = document.getElementById("shareReferralBtn");
       var feedbackBackBtn = document.getElementById("feedbackBackBtn");
       var feedbackTypeEl = document.getElementById("feedbackType");
       var feedbackMessageEl = document.getElementById("feedbackMessage");
@@ -646,6 +715,180 @@
       var updateModalOkBtn = document.getElementById("updateModalOk");
       var saveToastEl = document.getElementById("saveToast");
       var saveToastHideTimer = null;
+
+      function generateReferralCodeString() {
+        var alphabet = "abcdefghijklmnopqrstuvwxyz0123456789";
+        var bytes = new Uint8Array(10);
+        if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+          crypto.getRandomValues(bytes);
+        } else {
+          for (var i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+        }
+        var out = "";
+        for (var j = 0; j < bytes.length; j++) out += alphabet[bytes[j] % alphabet.length];
+        return out;
+      }
+      function getOrCreateReferralCode() {
+        try {
+          var existing = localStorage.getItem(REF_CODE_KEY);
+          if (existing && typeof existing === "string" && existing.length > 0) return existing;
+          var code = generateReferralCodeString();
+          localStorage.setItem(REF_CODE_KEY, code);
+          return code;
+        } catch (err) {
+          return generateReferralCodeString();
+        }
+      }
+
+      // ---------------------------------------------------------------------------
+      // Analytics (PostHog): all tracking helpers and event names are defined here.
+      // ---------------------------------------------------------------------------
+      function getOrCreateAnalyticsUserId() {
+        try {
+          var existing = localStorage.getItem(USER_ID_KEY);
+          if (existing && typeof existing === "string" && existing.length > 0) return existing;
+          var id =
+            typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+              ? crypto.randomUUID()
+              : "nid_" + Math.random().toString(36).slice(2) + "_" + Date.now().toString(36);
+          localStorage.setItem(USER_ID_KEY, id);
+          return id;
+        } catch (err) {
+          return "nid_sess_" + Math.random().toString(36).slice(2) + "_" + Date.now().toString(36);
+        }
+      }
+      var analyticsUserId = getOrCreateAnalyticsUserId();
+      function generateAnalyticsSessionId() {
+        try {
+          if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+            return crypto.randomUUID();
+          }
+        } catch (err) {
+          /* fall through */
+        }
+        return "sess_" + Math.random().toString(36).slice(2) + "_" + Date.now().toString(36);
+      }
+      var analyticsSessionId = generateAnalyticsSessionId();
+      function analyticsIdentifyUser() {
+        try {
+          if (window.posthog && typeof window.posthog.identify === "function") {
+            window.posthog.identify(analyticsUserId);
+          }
+        } catch (err) {
+          /* never break the app if analytics fails */
+        }
+      }
+      analyticsIdentifyUser();
+
+      function analyticsIsoTimestamp() {
+        return new Date().toISOString();
+      }
+      function analyticsCapture(eventName, props) {
+        try {
+          if (window.posthog && typeof window.posthog.capture === "function") {
+            window.posthog.capture(
+              eventName,
+              Object.assign(
+                { timestamp: analyticsIsoTimestamp() },
+                props || {},
+                { session_id: analyticsSessionId, user_id: analyticsUserId }
+              )
+            );
+          }
+        } catch (err) {
+          /* never break the app if analytics fails */
+        }
+      }
+
+      function getReferralParamFromUrl() {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          var ref = params.get("ref");
+          if (ref == null) return "";
+          return String(ref).trim();
+        } catch (err) {
+          return "";
+        }
+      }
+      function stripReferralQueryFromUrl() {
+        try {
+          var u = new URL(window.location.href);
+          if (!u.searchParams.has("ref")) return;
+          u.searchParams.delete("ref");
+          var qs = u.searchParams.toString();
+          var next = u.pathname + (qs ? "?" + qs : "") + u.hash;
+          window.history.replaceState({}, "", next);
+        } catch (err) {
+          /* ignore */
+        }
+      }
+      function buildReferralShareUrl() {
+        var code = getOrCreateReferralCode();
+        var u = new URL(window.location.href);
+        u.search = "";
+        u.hash = "";
+        u.searchParams.set("ref", code);
+        return u.toString();
+      }
+      function processReferralFromUrl() {
+        var ref = getReferralParamFromUrl();
+        if (!ref) return;
+        var myCode = getOrCreateReferralCode();
+        if (ref === myCode) return;
+        try {
+          var existing = localStorage.getItem(REFERRER_CODE_KEY);
+          if (existing && existing.length > 0) return;
+          localStorage.setItem(REFERRER_CODE_KEY, ref);
+        } catch (err) {
+          return;
+        }
+        analyticsCapture("referral_detected", {
+          referrer_code: ref,
+          user_id: analyticsUserId
+        });
+      }
+      getOrCreateReferralCode();
+      processReferralFromUrl();
+      stripReferralQueryFromUrl();
+
+      // --- Event: app shell + script finished loading (first paint path) ---
+      function analyticsTrackAppLoaded() {
+        analyticsCapture("app_loaded", {});
+      }
+      // --- Event: user saved a keypad entry (amount = recorded income; tip when > 0) ---
+      function analyticsTrackSavePressed(entry) {
+        var payload = { amount: entry.income };
+        if (entry.tip > 0) payload.tip = entry.tip;
+        analyticsCapture("save_pressed", payload);
+      }
+      function getSalonAnalyticsFields() {
+        var st = readSettings();
+        var salonName = st && st.salonName != null ? String(st.salonName).trim() : "";
+        var salonNameNormalized = salonName.toLowerCase();
+        return {
+          salon_name: salonName,
+          salon_name_normalized: salonNameNormalized
+        };
+      }
+      // --- Event: salon-level signal (group on salon_name_normalized; salon_name is display casing) ---
+      function analyticsTrackSalonActivity(entry) {
+        var salonFields = getSalonAnalyticsFields();
+        analyticsCapture("salon_activity", {
+          salon_name: salonFields.salon_name,
+          salon_name_normalized: salonFields.salon_name_normalized,
+          income: entry.income,
+          user_id: analyticsUserId
+        });
+      }
+      // --- Event: feedback / support screen opened ---
+      function analyticsTrackFeedbackOpened() {
+        analyticsCapture("feedback_opened", {});
+      }
+      // --- Event: first-time onboarding settings saved ---
+      function analyticsTrackOnboardingCompleted() {
+        analyticsCapture("onboarding_completed", getSalonAnalyticsFields());
+      }
+      // ---------------------------------------------------------------------------
 
       function showUpdateModal() {
         updateModalEl.setAttribute("aria-hidden", "false");
@@ -681,6 +924,74 @@
           saveToastEl.classList.remove("save-toast--visible");
           saveToastHideTimer = null;
         }, 1850);
+      }
+
+      function showGenericToast(message) {
+        if (!saveToastEl) return;
+        if (saveToastHideTimer !== null) {
+          clearTimeout(saveToastHideTimer);
+          saveToastHideTimer = null;
+        }
+        saveToastEl.textContent = message;
+        saveToastEl.classList.remove("save-toast--visible");
+        void saveToastEl.offsetWidth;
+        saveToastEl.classList.add("save-toast--visible");
+        saveToastHideTimer = setTimeout(function () {
+          saveToastEl.classList.remove("save-toast--visible");
+          saveToastHideTimer = null;
+        }, 1850);
+      }
+
+      function legacyCopyToClipboard(text, onSuccess) {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.left = "-9999px";
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          if (document.execCommand("copy")) onSuccess();
+        } catch (err) {
+          /* ignore */
+        }
+        document.body.removeChild(ta);
+      }
+
+      function copyReferralLinkFallback(url) {
+        function onCopied() {
+          analyticsCapture("referral_shared", { method: "clipboard" });
+          showGenericToast("Đã sao chép liên kết");
+        }
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(url).then(onCopied).catch(function () {
+            legacyCopyToClipboard(url, onCopied);
+          });
+        } else {
+          legacyCopyToClipboard(url, onCopied);
+        }
+      }
+
+      function shareReferralLink() {
+        var url = buildReferralShareUrl();
+        var sharePayload = {
+          title: "NailIQ Wallet",
+          text: "Mình đang dùng NailIQ Wallet để tính thu nhập nails — thử nhé!",
+          url: url
+        };
+        if (navigator.share) {
+          navigator
+            .share(sharePayload)
+            .then(function () {
+              analyticsCapture("referral_shared", { method: "native_share" });
+            })
+            .catch(function (err) {
+              if (err && (err.name === "AbortError" || err.name === "NotAllowedError")) return;
+              copyReferralLinkFallback(url);
+            });
+        } else {
+          copyReferralLinkFallback(url);
+        }
       }
 
       function triggerAmountPop() {
@@ -930,6 +1241,8 @@
         persistHistory();
         renderHistory();
         showSaveToast(entry.income);
+        analyticsTrackSavePressed(entry);
+        analyticsTrackSalonActivity(entry);
         rawService = "";
         rawTip = "";
         render();
@@ -995,7 +1308,13 @@
         setMode("service");
       }
 
-      feedbackOpenBtn.addEventListener("click", showFeedbackScreen);
+      shareReferralBtn.addEventListener("click", function () {
+        shareReferralLink();
+      });
+      feedbackOpenBtn.addEventListener("click", function () {
+        analyticsTrackFeedbackOpened();
+        showFeedbackScreen();
+      });
       feedbackBackBtn.addEventListener("click", hideFeedbackScreen);
       feedbackSendBtn.addEventListener("click", sendFeedbackMailto);
 
@@ -1014,6 +1333,7 @@
         applySettings(payload);
         showMainApp();
         runMainInit();
+        analyticsTrackOnboardingCompleted();
       });
 
       var existing = readSettings();
@@ -1026,6 +1346,7 @@
       }
 
       maybeShowUpdateNotice();
+      analyticsTrackAppLoaded();
     })();
   </script>
 </body>
